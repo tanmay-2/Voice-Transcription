@@ -1,0 +1,71 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  api:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - WHISPER_MODEL=large-v3-turbo
+      - WHISPER_DEVICE=cuda
+      - WHISPER_COMPUTE_TYPE=float16
+      - JOB_BACKEND=redis
+      - REDIS_URL=redis://redis:6379/0
+      - RAG_BACKEND=qdrant
+      - QDRANT_URL=http://qdrant:6333
+    volumes:
+      - shared_media:/app/temp_audio
+      - shared_data:/app/data
+    depends_on:
+      - redis
+      - qdrant
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  gpu-worker:
+    build: .
+    command: ["arq", "app.workers.arq_worker.WorkerSettings"]
+    environment:
+      - WHISPER_MODEL=large-v3-turbo
+      - WHISPER_DEVICE=cuda
+      - WHISPER_COMPUTE_TYPE=float16
+      - ENABLE_DIARIZATION=true
+      - HF_TOKEN=${HF_TOKEN:-}
+      - JOB_BACKEND=redis
+      - REDIS_URL=redis://redis:6379/0
+      - RAG_BACKEND=qdrant
+      - QDRANT_URL=http://qdrant:6333
+    volumes:
+      - shared_media:/app/temp_audio
+      - shared_data:/app/data
+    depends_on:
+      - redis
+      - qdrant
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  qdrant_data:
+  shared_media:
+  shared_data:

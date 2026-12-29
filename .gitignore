@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+temp_audio/
+data/
+dist/
+build/
+*.egg-info/
+.vscode/
+.idea/

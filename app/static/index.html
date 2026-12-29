@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voice Transcription V4 — AI/ML Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">V4</div>
+        <div>
+          <h1>Voice Transcription AI</h1>
+          <p class="subtitle">FastAPI · Faster-Whisper · Diarization · Live VAD · RAG</p>
+        </div>
+      </div>
+
+      <div class="status-strip" id="statusStrip">
+        <span class="pill pill-muted">Connecting...</span>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="upload" role="tab" aria-selected="true">
+        Audio / Video Upload
+      </button>
+      <button class="tab" data-tab="live" role="tab" aria-selected="false">
+        Live Mic Stream
+      </button>
+      <button class="tab" data-tab="rag" role="tab" aria-selected="false">
+        AI Insights &amp; RAG Search
+      </button>
+      <a class="tab-link" href="/docs" target="_blank" rel="noopener">API Docs ↗</a>
+    </nav>
+
+    <main>
+      <!-- TAB 1: FILE / VIDEO UPLOAD -->
+      <section class="panel active" id="tab-upload">
+        <div class="grid-two">
+          <div class="card">
+            <h2>Upload Media</h2>
+            <p class="hint">
+              Supports <code>mp3, wav, m4a, mp4, mov, mkv, avi, webm, ogg, flac</code> up to 500 MB.
+            </p>
+
+            <label class="dropzone" id="dropzone" for="fileInput">
+              <input
+                type="file"
+                id="fileInput"
+                accept=".mp3,.wav,.m4a,.mp4,.mov,.mkv,.avi,.webm,.ogg,.flac"
+                hidden
+              />
+              <div class="dropzone-title" id="dropzoneTitle">
+                Drop audio or video file here, or click to browse
+              </div>
+              <div class="dropzone-meta" id="dropzoneMeta">No file selected</div>
+            </label>
+
+            <div id="mediaPreviewWrap" class="media-preview hidden">
+              <audio id="audioPreview" controls class="hidden"></audio>
+              <video id="videoPreview" controls class="hidden"></video>
+            </div>
+
+            <div class="form-grid">
+              <label class="field">
+                <span>Mode</span>
+                <select id="taskSelect">
+                  <option value="transcribe">Transcribe (Original Language)</option>
+                  <option value="translate">Translate to English</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Language Hint (Optional)</span>
+                <input
+                  type="text"
+                  id="languageInput"
+                  placeholder="Auto-detect (or en, hi, mr, gu, te)"
+                />
+              </label>
+            </div>
+
+            <div class="toggles">
+              <label class="toggle">
+                <input type="checkbox" id="optAsync" checked />
+                <span>Async Job Queue (SSE Progress)</span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="optDiarize" />
+                <span>Speaker Diarization</span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="optSummarize" checked />
+                <span>AI Summary &amp; Action Items</span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="optRag" checked />
+                <span>Index for RAG Search</span>
+              </label>
+            </div>
+
+            <div class="actions">
+              <button class="btn btn-primary" id="transcribeBtn" disabled>
+                Start Transcription
+              </button>
+              <button class="btn btn-ghost" id="clearUploadBtn" type="button">Clear</button>
+            </div>
+
+            <div id="progressWrap" class="progress-wrap hidden">
+              <div class="progress-header">
+                <span id="progressStage">queued</span>
+                <span id="progressPct">0%</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-bar" id="progressBar" style="width: 0%"></div>
+              </div>
+            </div>
+
+            <div id="uploadError" class="alert alert-error hidden"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header-row">
+              <h2>Transcript &amp; Segments</h2>
+              <div class="btn-group">
+                <button class="btn btn-sm btn-ghost" id="copyTranscriptBtn" disabled>Copy</button>
+                <button class="btn btn-sm btn-ghost" id="downloadTxtBtn" disabled>.TXT</button>
+                <button class="btn btn-sm btn-ghost" id="downloadSrtBtn" disabled>.SRT</button>
+              </div>
+            </div>
+
+            <div class="meta-bar" id="resultMeta">
+              <span class="meta-item">Waiting for upload...</span>
+            </div>
+
+            <textarea
+              id="transcriptOutput"
+              class="transcript-box"
+              readonly
+              placeholder="Transcribed text will appear here..."
+            ></textarea>
+
+            <h3 class="section-label">Timestamped Segments (click time to seek)</h3>
+            <div id="segmentsList" class="segments-list empty-state">
+              No segments yet.
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-16 hidden" id="insightsCard">
+          <div class="card-header-row">
+            <h2>AI Insights</h2>
+            <span class="pill pill-muted" id="insightsProvider">heuristic</span>
+          </div>
+          <div class="insights-grid">
+            <div>
+              <h3>Summary</h3>
+              <p id="insightsSummary" class="insight-text"></p>
+            </div>
+            <div>
+              <h3>Action Items</h3>
+              <ul id="insightsActions" class="insight-list"></ul>
+            </div>
+            <div>
+              <h3>Key Topics &amp; Sentiment</h3>
+              <div id="insightsTopics" class="topic-tags"></div>
+              <p class="mt-8">Sentiment: <strong id="insightsSentiment">neutral</strong></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: LIVE MICROPHONE STREAMING -->
+      <section class="panel" id="tab-live">
+        <div class="card">
+          <div class="card-header-row">
+            <div>
+              <h2>Live Microphone Transcription</h2>
+              <p class="hint">
+                Captures 16 kHz mono PCM in the browser and streams over <code>/live-transcription</code>.
+              </p>
+            </div>
+            <span class="pill pill-muted" id="wsBadge">Disconnected</span>
+          </div>
+
+          <div class="live-controls">
+            <label class="field">
+              <span>Mode</span>
+              <select id="liveTaskSelect">
+                <option value="transcribe">Transcribe</option>
+                <option value="translate">Translate to English</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Language Hint</span>
+              <input type="text" id="liveLangInput" placeholder="Auto-detect" />
+            </label>
+            <div class="actions">
+              <button class="btn btn-primary" id="startMicBtn">Start Mic</button>
+              <button class="btn btn-ghost" id="flushMicBtn" disabled>Flush Buffer</button>
+              <button class="btn btn-danger" id="stopMicBtn" disabled>Stop Mic</button>
+            </div>
+          </div>
+
+          <div class="meter-row">
+            <span class="meter-label">Mic Level</span>
+            <div class="meter-track">
+              <div class="meter-fill" id="micMeter" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div id="liveError" class="alert alert-error hidden"></div>
+
+          <div class="live-feed" id="liveFeed">
+            <div class="empty-state">Click "Start Mic" to begin streaming speech...</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: AI INSIGHTS & RAG SEARCH -->
+      <section class="panel" id="tab-rag">
+        <div class="grid-two">
+          <div class="card">
+            <h2>Ask Your Transcripts (RAG)</h2>
+            <p class="hint">
+              Search or ask questions across recordings indexed with "Index for RAG Search".
+            </p>
+
+            <div class="form-grid">
+              <label class="field">
+                <span>Question or Search Query</span>
+                <input
+                  type="text"
+                  id="ragQueryInput"
+                  placeholder="e.g. What action items were discussed?"
+                />
+              </label>
+              <label class="field">
+                <span>Filter by File Name (Optional)</span>
+                <input type="text" id="ragFileFilter" placeholder="All indexed files" />
+              </label>
+            </div>
+
+            <div class="actions">
+              <button class="btn btn-primary" id="ragAskBtn">Ask AI (RAG)</button>
+              <button class="btn btn-ghost" id="ragSearchBtn">Semantic Search Only</button>
+            </div>
+
+            <div id="ragAnswerBox" class="answer-box hidden">
+              <div class="card-header-row">
+                <h3>Answer</h3>
+                <span class="pill pill-muted" id="ragProvider"></span>
+              </div>
+              <p id="ragAnswerText"></p>
+            </div>
+
+            <h3 class="section-label">Matched Segments</h3>
+            <div id="ragMatchesList" class="segments-list empty-state">
+              No search results yet.
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Standalone Transcript Summarizer</h2>
+            <p class="hint">
+              Paste any transcript text to extract a summary, action items, topics, and sentiment.
+            </p>
+            <textarea
+              id="manualSummaryInput"
+              class="transcript-box"
+              placeholder="Paste transcript text here..."
+            ></textarea>
+            <div class="actions mt-12">
+              <button class="btn btn-primary" id="manualSummarizeBtn">Summarize Text</button>
+            </div>
+            <div id="manualSummaryOutput" class="answer-box hidden mt-12"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
